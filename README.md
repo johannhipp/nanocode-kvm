@@ -1,7 +1,7 @@
 <h1 align="center">nanocode-kvm</h1>
 
 <p align="center">
-  <a href="skills/nanocode-kvm/SKILL.md">Setup Skill</a> · <a href="skills/nanocode-kvm-delegate/SKILL.md">Delegation Skill</a> · <a href="docs/architecture.md">Architecture</a> · <a href="docs/host-setup.md">Host Setup</a>
+  <a href="skills/nanocode-kvm/SKILL.md">Setup Skill</a> · <a href="skills/nanocode-kvm-delegate/SKILL.md">Delegation Skill</a> · <a href="docs/guide.md">Guide</a>
 </p>
 
 [nanocode](https://nanocode.xyz) agents on bare-metal Kubernetes in a Kata Containers (QEMU/KVM) microVM: one hardened pod with a persistent workspace, outbound HTTPS-only egress, and agent skills that handle setup and delegation.
@@ -22,7 +22,7 @@ Add [`skills/nanocode-kvm`](skills/nanocode-kvm/SKILL.md) to your coding agent a
 
 Built for single-operator bare-metal or KVM-capable servers where you have full control and want a contained Linux workspace for long-running research, isolated repository hillclimbs, or local browser and database checks. Not built for multi-tenant web backends or VPSes without `/dev/kvm`—for those, use [durable-cloudflare](https://github.com/nanocodexyz/durable-cloudflare) or [durable-vercel](https://github.com/nanocodexyz/durable-vercel). Because outbound TCP `443` is open, never put production secrets or private production data in `/workspace`.
 
-[Architecture](docs/architecture.md), [Host Setup](docs/host-setup.md), [Security Model](docs/security-model.md), and [Remote Hand](docs/remote-hand.md) cover the details; `DECISIONS.md` records what each choice established.
+Host prerequisites, security boundaries, and Remote Hand details are in [docs/guide.md](docs/guide.md).
 
 ## License
 

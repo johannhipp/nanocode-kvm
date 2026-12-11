@@ -25,7 +25,7 @@ If the sandbox is already running and verified, skip setup and hand off to `nano
 Connect to the target server over trusted SSH (`-o StrictHostKeyChecking=yes`) or run locally on the host. Confirm all four before deploying:
 
 1. **KVM virtualization:** `/dev/kvm` exists and CPU virtualization (`vmx` or `svm`) is enabled. If missing, stop and tell the user; Kata QEMU requires KVM.
-2. **Kubernetes & Kata RuntimeClass:** `kubectl get nodes` succeeds and `kubectl get runtimeclass kata-qemu` (or another Kata runtime class) exists. Follow `docs/host-setup.md` if k3s or Kata Containers must be installed first.
+2. **Kubernetes & Kata RuntimeClass:** `kubectl get nodes` succeeds and `kubectl get runtimeclass kata-qemu` (or another Kata runtime class) exists. Follow `docs/guide.md` if k3s or Kata Containers must be installed first.
 3. **Policy-enforcing CNI:** Check `kubectl get crd ciliumnetworkpolicies.cilium.io`. Use `k8s/overlays/cilium` when Cilium is present; otherwise confirm the installed CNI enforces egress `NetworkPolicy` and use `k8s/overlays/standard-netpol`. Do not hardcode CoreDNS pod labels—both overlays allow port 53 to `kube-system`. Adjust the namespace label only if the cluster hosts DNS in a different namespace.
 4. **StorageClass:** Check `kubectl get storageclass` for a default provisioner and confirm whether it supports `ReadWriteOncePod` (override `accessModes` to `ReadWriteOnce` in the overlay if not).
 

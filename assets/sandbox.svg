@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 1060 250" width="1060" height="250" style="max-width:100%;height:auto;font:15px ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace;text-rendering:geometricPrecision" role="img" aria-labelledby="title">
+  <title id="title">Workstation connects over SSH and kubectl exec to a Kata QEMU microVM pod running nanocode with a persistent workspace PVC and outbound 443-only egress</title>
+  <rect x="-16" y="-16" width="1060" height="250" fill="#ffffff" stroke="none"/>
+
+  <!-- Edges -->
+  <g fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round">
+    <!-- Workstation -> Host -->
+    <path d="M 140 105 L 222 105"/>
+    <path d="M 230 105 L 221 101.5 L 221 108.5 Z" fill="#000000" stroke="none"/>
+
+    <!-- Host -> Kata pod -->
+    <path d="M 382 105 L 456 105"/>
+    <path d="M 464 105 L 455 101.5 L 455 108.5 Z" fill="#000000" stroke="none"/>
+
+    <!-- Kata pod -> PVC (top) -->
+    <path d="M 656 91 C 690 91 690 36 724 36 L 838 36"/>
+    <path d="M 846 36 L 837 32.5 L 837 39.5 Z" fill="#000000" stroke="none"/>
+
+    <!-- Kata pod -> Public HTTPS (middle) -->
+    <path d="M 656 105 L 838 105"/>
+    <path d="M 846 105 L 837 101.5 L 837 108.5 Z" fill="#000000" stroke="none"/>
+
+    <!-- Kata pod -> Private/Cluster (bottom, dashed blocked) -->
+    <path d="M 656 119 C 690 119 690 184 724 184 L 838 184" stroke-dasharray="4 5"/>
+    <path d="M 846 184 L 837 180.5 L 837 187.5 Z" fill="#000000" stroke="none"/>
+  </g>
+
+  <!-- Edge labels -->
+  <g fill="#000000" font-size="13" text-anchor="middle">
+    <rect x="150" y="79" width="66" height="19" fill="#ffffff"/>
+    <text x="183" y="93">SSH</text>
+
+    <rect x="386" y="79" width="74" height="19" fill="#ffffff"/>
+    <text x="423" y="93">exec</text>
+
+    <rect x="706" y="25" width="106" height="19" fill="#ffffff"/>
+    <text x="759" y="39">state &amp; repos</text>
+
+    <rect x="698" y="94" width="122" height="19" fill="#ffffff"/>
+    <text x="759" y="108">TCP 443 + DNS</text>
+
+    <rect x="704" y="173" width="110" height="19" fill="#ffffff"/>
+    <text x="759" y="187">denied by CNI</text>
+  </g>
+
+  <!-- Nodes -->
+  <g fill="#ffffff" stroke="#000000" stroke-width="2">
+    <!-- Workstation (parallelogram) -->
+    <polygon points="16,81 144,81 132,129 4,129"/>
+
+    <!-- Bare-metal host -->
+    <rect x="230" y="81" width="152" height="48"/>
+
+    <!-- Kata QEMU microVM pod -->
+    <rect x="464" y="73" width="192" height="64"/>
+
+    <!-- PVC Cylinder -->
+    <path d="M 846,16 A 84,11 0 0 1 1014,16 V 58 A 84,11 0 0 1 846,58 Z"/>
+    <path d="M 846,16 A 84,11 0 0 0 1014,16" fill="none"/>
+
+    <!-- Public internet -->
+    <rect x="846" y="81" width="168" height="48"/>
+
+    <!-- Private / cluster (dashed) -->
+    <rect x="846" y="160" width="168" height="48" stroke-dasharray="4 4"/>
+  </g>
+
+  <!-- Node labels -->
+  <g fill="#000000" text-anchor="middle">
+    <text x="74" y="110">Workstation</text>
+    <text x="306" y="110">KVM host (k8s)</text>
+    <text x="560" y="101">Kata QEMU pod</text>
+    <text x="560" y="121" font-size="13">nanocode · tmux</text>
+    <text x="930" y="45">/workspace PVC</text>
+    <text x="930" y="110">Public HTTPS</text>
+    <text x="930" y="189">Host / LAN / API</text>
+  </g>
+</svg>

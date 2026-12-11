@@ -1,51 +1,59 @@
 ---
 name: nanocode-kvm-delegate
-description: Delegate long-running, multi-pass research or isolated engineering tasks to your hardened Kubernetes + Kata QEMU nanocode sandbox. Keeps running after disconnect in tmux, resumes by durable session ID, and retrieves verified Markdown reports. Never send production credentials or private production data.
+description: Delegate long-running, multi-pass research or isolated engineering tasks to a running nanocode-kvm sandbox on your bare-metal Kubernetes host. Keeps running after disconnect in tmux, resumes by durable session ID, and retrieves verified Markdown reports. Never send production credentials or private production data.
 ---
 
-# Nanocode KVM Delegation
+# nanocode-kvm-delegate
 
-Delegate bounded, multi-pass public-source research or isolated engineering tasks to a running `nanocode-kvm` sandbox. This skill is completely model-, provider-, and host-agnostic—it reads connection details from `~/.config/nanocode-kvm/config.env`.
+Runs bounded, multi-pass research or isolated engineering tasks inside a Kata QEMU `nanocode` guest configured by `nanocode-kvm`. Model, harness, provider, and host agnostic—connection details come from `~/.config/nanocode-kvm/config.env`.
 
-## 1. Load Config & Check Guest Status
+To install this skill, copy this file to `.agents/skills/nanocode-kvm-delegate/SKILL.md`, `.claude/skills/nanocode-kvm-delegate/SKILL.md`, or `~/.codex/skills/nanocode-kvm-delegate/SKILL.md` (or add the repository with `npx skills add`).
 
-1. Read `~/.config/nanocode-kvm/config.env` (or check `$NANOCODE_KVM_CONFIG`). If it does not exist, stop and tell the user to run the `nanocode-kvm` setup skill first.
-2. Check guest readiness, active tmux sessions, and free disk space:
-   ```bash
-   nanocode-ctl status
-   ```
-   - Never bypass SSH host-key checks (`StrictHostKeyChecking=yes`).
-   - Do not run jobs on the Kubernetes host shell; always run inside the sandbox pod.
-   - Check `/workspace` free space before cloning repositories or downloading datasets.
-   - If parked (`replicas=0`), wake it with `nanocode-ctl wake` only with user intent, and never park the guest while another tmux job is running.
+## Check config and guest state
 
-## 2. Scope & Isolate Each Job
+Read `~/.config/nanocode-kvm/config.env` (or `$NANOCODE_KVM_CONFIG`). If it does not exist, stop and tell the user to run the `nanocode-kvm` setup skill first.
 
-1. Give every job a unique slug directory under `/workspace/projects/<slug>` with `umask 077` and its own named `tmux` session:
-   ```bash
-   job="<slug>"
-   umask 077
-   mkdir -p "/workspace/projects/${job}"
-   tmux new-session -d -s "${job}" -c "/workspace/projects/${job}"
-   ```
-2. Write a bounded `BRIEF.md` inside `/workspace/projects/${job}` (see `templates/BRIEF.md`): exact goal or metric target, scope, verification commands, deadline, stop condition, and required `NOTES.md` + `REPORT.md`.
-3. **Never copy production credentials, `.env` secrets, private keys, or sensitive production data into `/workspace`.** For repo work, use a clean checkout inside `/workspace/projects/<slug>`.
+Check readiness, active `tmux` sessions, and free disk space before launching anything:
 
-## 3. Launch, Steer, or Loop Across Passes
+```sh
+nanocode-ctl status
+```
 
-* **Interactive steering:** Attach to the job's `tmux` session and run `nc` (uses the guest's `nc default`, or pass any `-m`, `--harness`, `-t`, `--gateway` flags explicitly).
-* **Logged headless pass:** Run `nanocode-task` inside the job directory and `tmux` session:
-  ```bash
+If the guest is parked (`replicas=0`), wake it with `nanocode-ctl wake`. Check `/workspace` free space before cloning repositories or downloading datasets.
+
+## Launch a job
+
+Give every job its own slug directory under `/workspace/projects/<slug>` with `umask 077` and its own named `tmux` session:
+
+```sh
+job="<slug>"
+umask 077
+mkdir -p "/workspace/projects/${job}"
+tmux new-session -d -s "${job}" -c "/workspace/projects/${job}"
+```
+
+Write a bounded `BRIEF.md` inside `/workspace/projects/${job}` (following `templates/BRIEF.md`): exact goal or metric target, scope, verification commands, wall-clock deadline, stop condition, and required `NOTES.md` and `REPORT.md`. For code work, use an isolated checkout inside `/workspace/projects/${job}` with zero production credentials.
+
+- **Live steering:** Attach to the job's `tmux` session and run `nc` (uses saved `nc default`, or pass any `-m`, `--harness`, `-t`, `--gateway` flags).
+- **Single logged pass:** Run `nanocode-task` inside `/workspace/projects/${job}` in the job's `tmux` session. It enforces one active pass at a time (`flock`), caps each pass at 90 minutes (`--time-limit 5400`, override with `NANOCODE_TASK_MAX_MINUTES`), and writes `reply.md` and `trace.log` under `/workspace/runs/`:
+  ```sh
   nanocode-task 'Read BRIEF.md. Complete pass 1 and checkpoint findings and next steps to NOTES.md.'
   ```
-  `nanocode-task` enforces single concurrency (`flock`), caps each pass at 90 minutes by default (`--time-limit 5400`, override with `NANOCODE_TASK_MAX_MINUTES`), and writes `reply.md` and `trace.log` under `/workspace/runs/`.
-* **Multi-hour (>90m) runs:** Copy `templates/loop-driver.sh` into `/workspace/projects/<slug>` or loop `nanocode-task --resume <session-id>` inside `tmux`, extracting the session ID from `grep -m1 '^session ' trace.log` or `nc sessions`. Continue the same durable session ID across passes rather than starting from scratch.
+- **Multi-hour runs (>90m):** Use `templates/loop-driver.sh` or loop `nanocode-task --resume <session-id>` inside `tmux`, extracting the session ID printed on stderr (`grep -m1 '^session ' trace.log`) or from `nc sessions`. Continue the same durable session ID across passes instead of starting over.
 
-## 4. Retrieve & Verify Artifacts
+## Retrieve and verify results
 
-1. Pull `REPORT.md` to the local `NANOCODE_OUTPUT_DIR` (from `config.env`):
-   ```bash
-   nanocode-ctl pull "/workspace/projects/${job}/REPORT.md" "${NANOCODE_OUTPUT_DIR}/${job}.md"
-   ```
-2. Verify the retrieved report is non-empty, cites primary sources/commits/measurements, and actually answers `BRIEF.md` before declaring the task complete.
-3. When handing back status to the user, report: job slug, session ID (if known), whether the `tmux` session is still running or finished, and the local path to the retrieved report. A launched job is not a finished report.
+Pull the finished report to `NANOCODE_OUTPUT_DIR` from `config.env`:
+
+```sh
+nanocode-ctl pull "/workspace/projects/${job}/REPORT.md" "${NANOCODE_OUTPUT_DIR}/${job}.md"
+```
+
+Verify the local file is non-empty, cites primary sources/commits/measurements, and answers `BRIEF.md` before declaring the job complete. When handing status back to the user, state the job slug, session ID (if known), whether the `tmux` session is still running or finished, and the local path if retrieved.
+
+## Rules
+
+- Never bypass SSH host-key checks (`StrictHostKeyChecking=yes`) and never run jobs on the Kubernetes host shell.
+- Never place production credentials, `.env` secrets, private keys, or private production data in `/workspace`.
+- Never park the guest while a `tmux` job is still running.
+- A launched job is not a finished report.

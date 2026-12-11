@@ -1,77 +1,80 @@
 ---
 name: nanocode-kvm
-description: Install, verify, and operate a hardened Kubernetes + Kata QEMU (KVM) nanocode sandbox on a bare-metal or KVM-capable Linux server you control. Use when setting up nanocode-kvm from scratch, checking host prerequisites, verifying egress isolation, or generating a user-specific delegation config or skill.
+description: Set up, verify, and operate a hardened Kubernetes + Kata QEMU (KVM) nanocode sandbox on a bare-metal or KVM-capable Linux server you control. Use when bootstrapping nanocode-kvm, checking host prerequisites, verifying egress isolation, ensuring provider login works inside the guest, or wiring up local delegation.
 ---
 
-# Nanocode KVM Setup & Operations
+# nanocode-kvm
 
-Use this skill to bootstrap or maintain a single-operator `nanocode` sandbox running inside a Kata Containers QEMU microVM on a bare-metal or KVM-capable Kubernetes host. Stay completely agnostic to the user's model, provider, DNS implementation, and storage backend.
+Sets up and verifies a single-operator `nanocode` sandbox running inside a Kata Containers QEMU microVM on a bare-metal Kubernetes host. Stays agnostic to the user's model, harness, provider, DNS implementation, and storage class.
 
-## 1. Check Existing State First
+To install this skill, copy this file to `.agents/skills/nanocode-kvm/SKILL.md`, `.claude/skills/nanocode-kvm/SKILL.md`, or `~/.codex/skills/nanocode-kvm/SKILL.md` (or add the repository with `npx skills add`).
 
-Before installing anything, check if `~/.config/nanocode-kvm/config.env` already exists or if a `nanocode` StatefulSet is already running on the target cluster:
+## Check existing state first
 
-```bash
+Before creating anything, check whether `~/.config/nanocode-kvm/config.env` exists or a `nanocode` StatefulSet is already running on the target host:
+
+```sh
 test -f ~/.config/nanocode-kvm/config.env && cat ~/.config/nanocode-kvm/config.env
 ./scripts/nanocode-ctl status
 ```
 
-If it is already running and healthy, skip installation and use the `nanocode-kvm-delegate` skill (or the user's local delegation skill) to run jobs.
+If the sandbox is already running and verified, skip setup and hand off to `nanocode-kvm-delegate` (or the user's local delegation skill).
 
-## 2. Verify Bare-Metal / KVM Prerequisites
+## Verify host prerequisites
 
-On the target Linux host (via trusted SSH with `StrictHostKeyChecking=yes`, or locally on the host):
+Connect to the target server over trusted SSH (`-o StrictHostKeyChecking=yes`) or run locally on the host. Confirm all four before deploying:
 
-1. **KVM virtualization:** Confirm `/dev/kvm` exists and CPU virtualization (`vmx`/`svm`) is enabled. If unavailable, stop and ask the user whether they want to use a different host or accept a non-VM runtime fallback.
-2. **Kubernetes & RuntimeClass:** Confirm `kubectl get nodes` succeeds and `kubectl get runtimeclass kata-qemu` (or another Kata runtime class) exists. See `docs/host-setup.md` if k3s or Kata Containers needs to be installed first.
-3. **Policy-enforcing CNI:** Check whether Cilium (`kubectl get crd ciliumnetworkpolicies.cilium.io`) is installed.
-   - If Cilium is present, use `k8s/overlays/cilium` (recommended).
-   - Otherwise, confirm the cluster CNI enforces egress `NetworkPolicy` and use `k8s/overlays/standard-netpol`.
-   - Do not assume CoreDNS pod labels; both overlays allow port 53 to `kube-system`. Adjust the namespace label only if the user's cluster runs DNS in another namespace.
-4. **StorageClass:** Check `kubectl get storageclass` to see whether a default StorageClass exists and whether it supports `ReadWriteOncePod` (fall back to `ReadWriteOnce` in the overlay if needed).
+1. **KVM virtualization:** `/dev/kvm` exists and CPU virtualization (`vmx` or `svm`) is enabled. If missing, stop and tell the user; Kata QEMU requires KVM.
+2. **Kubernetes & Kata RuntimeClass:** `kubectl get nodes` succeeds and `kubectl get runtimeclass kata-qemu` (or another Kata runtime class) exists. Follow `docs/host-setup.md` if k3s or Kata Containers must be installed first.
+3. **Policy-enforcing CNI:** Check `kubectl get crd ciliumnetworkpolicies.cilium.io`. Use `k8s/overlays/cilium` when Cilium is present; otherwise confirm the installed CNI enforces egress `NetworkPolicy` and use `k8s/overlays/standard-netpol`. Do not hardcode CoreDNS pod labels—both overlays allow port 53 to `kube-system`. Adjust the namespace label only if the cluster hosts DNS in a different namespace.
+4. **StorageClass:** Check `kubectl get storageclass` for a default provisioner and confirm whether it supports `ReadWriteOncePod` (override `accessModes` to `ReadWriteOnce` in the overlay if not).
 
-## 3. Build Image & Customize Overlay
+## Build and deploy
 
-Ask the user which optional toolchains they want baked into the guest image (`WITH_NODE`, `WITH_PYTHON`, `WITH_CHROMIUM`, `WITH_POSTGRES`) and whether to use the fast prebuilt `release` target (amd64) or build from `source` (any arch / pinned git ref).
+Ask the user which optional toolchains they want in the image (`WITH_NODE`, `WITH_PYTHON`, `WITH_CHROMIUM`, `WITH_POSTGRES`) and whether to use the `release` target (prebuilt amd64 binary) or `source` target (any architecture or pinned git ref).
 
-1. Build the image (and import into containerd/k3s or push to their registry):
-   ```bash
+1. Build the image and import it into the node's containerd (or push to the user's registry):
+   ```sh
    make build IMAGE=<image:tag> TARGET=release WITH_CHROMIUM=0 WITH_POSTGRES=0
-   make import IMAGE=<image:tag>   # for local k3s/containerd
+   make import IMAGE=<image:tag>
    ```
-2. Copy `k8s/overlays/example-custom` to a site-specific overlay (e.g. `k8s/overlays/local`) and set:
-   - The image name/tag and `imagePullPolicy`
-   - Optional `storageClassName`, `accessModes`, and PVC size
-   - CPU/memory limits suited to the host
-   - Base overlay (`../cilium` or `../standard-netpol`)
+2. Copy `k8s/overlays/example-custom` to `k8s/overlays/local` (do not edit `k8s/base/`). Set the image name/tag, `imagePullPolicy`, CNI base (`../cilium` or `../standard-netpol`), resource limits, and any `storageClassName` or `accessModes` patch.
 3. Apply and wait for readiness:
-   ```bash
+   ```sh
    kubectl apply -k k8s/overlays/local
    kubectl -n nanocode rollout status statefulset/nanocode --timeout=180s
    ```
 
-## 4. Verify Hardening & Egress Isolation (Required)
+## Verify isolation
 
-Never skip verification. Run:
+Run the egress and hardening self-test immediately after rollout:
 
-```bash
+```sh
 ./scripts/nanocode-ctl verify-egress
 ```
 
-All checks must pass: public HTTPS (`443`) works; plain HTTP (`80`), cloud metadata (`169.254.169.254`), private RFC1918 ranges, and the Kubernetes API server are blocked; no ServiceAccount token is mounted; root filesystem is read-only. If any check fails, diagnose CNI policy enforcement before putting the guest into use.
+Every check must pass: public HTTPS (`443`) reachable; plain HTTP (`80`), cloud metadata (`169.254.169.254`), RFC1918 private ranges, and the Kubernetes API server blocked; no ServiceAccount token mounted; root filesystem read-only. If any check fails, stop and fix CNI enforcement before continuing.
 
-## 5. First-Boot Authentication & Guest Defaults
+## Authenticate and verify login (required)
 
-Do not hardcode a model, provider, or credentials in manifests. Have the user authenticate interactively inside the guest so credentials stay persisted only on the PVC under `$NANOCODE_HOME` (`/workspace/home/.nanocode`):
+Setup is not complete until the user has signed in to a model provider inside the guest and verified a live session works. Never hardcode a model, harness, or credentials in manifests.
 
-1. Copy `templates/AGENTS.md` to `/workspace/home/.nanocode/AGENTS.md` (customized for any local toolchains installed in the image).
-2. Instruct the user to enter the guest (`./scripts/nanocode-ctl shell`), run `nc`, and authenticate with their chosen provider (`/login ...`) or configure API/gateway env vars, then optionally save their preferred defaults via `nc default`.
+1. Copy `templates/AGENTS.md` to `/workspace/home/.nanocode/AGENTS.md` inside the pod (tailor the tooling list if Chromium or PostgreSQL was enabled).
+2. Prompt the user to open an interactive shell in the sandbox (`./scripts/nanocode-ctl shell`), start `nc`, and complete authentication with their chosen provider (`/login <provider>`, or configure their gateway/API key environment) and optionally run `nc default` to save their preferred defaults.
+3. Wait for the user to confirm sign-in, then verify authentication actually works inside the guest (confirm credentials exist under `/workspace/home/.nanocode` and run a tiny smoke check such as `nc exec --ephemeral "Reply with OK"` in `/workspace/projects`). If login fails or is missing, guide the user through completing it before finishing setup.
 
-## 6. Wire Up Daily Delegation
+## Configure local delegation
 
-Once installation and `verify-egress` succeed:
+Once isolation and login are both verified:
 
-1. Create `~/.config/nanocode-kvm/config.env` (`chmod 600`) from `templates/config.env.example` with the user's verified `NANOCODE_SSH_HOST`, `NANOCODE_NAMESPACE`, `NANOCODE_POD`, and `NANOCODE_OUTPUT_DIR`.
-2. Recommend one of two delegation setups (and set up whichever the user prefers):
-   - **Use the bundled `nanocode-kvm-delegate` skill** — reads `~/.config/nanocode-kvm/config.env` directly and works out of the box with zero hardcoded host details.
-   - **Generate a tailored local delegation skill** (e.g., `~/.agents/skills/nanocode/SKILL.md`) — useful if the user wants custom local conventions, extra host-specific rules, or a short personal slash command bound to this server.
+1. Write `~/.config/nanocode-kvm/config.env` (`chmod 600`) from `templates/config.env.example` with the user's verified SSH target, namespace, StatefulSet/pod name, and local output directory.
+2. Ask the user how they want to delegate day-to-day jobs:
+   - **Use `nanocode-kvm-delegate` directly** — reads `~/.config/nanocode-kvm/config.env` with zero hardcoded host details.
+   - **Generate a site-specific local skill** (e.g., `~/.agents/skills/nanocode/SKILL.md`) — useful if they want a short custom slash command and server-specific notes. Offer to create it now from their verified config.
+
+## Rules
+
+- Never bypass SSH host-key checks (`StrictHostKeyChecking=yes`).
+- Never store production credentials or private production data inside the guest.
+- Never report setup complete until both `verify-egress` and a real authenticated provider check pass.
+- Do not hardcode models, providers, CoreDNS labels, or storage classes into shared manifests.

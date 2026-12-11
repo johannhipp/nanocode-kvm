@@ -1,0 +1,48 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nanocode
+  namespace: nanocode
+spec:
+  endpointSelector:
+    matchLabels:
+      app: nanocode
+  # Block all inbound connections to the sandbox pod.
+  ingress:
+    - {}
+  egress:
+    # Allow DNS resolution against whichever DNS service runs in kube-system
+    # (implementation-agnostic: works with CoreDNS, kube-dns, Unbound, etc.).
+    # If your cluster runs DNS in a different namespace, change this label.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+    # Allow outbound HTTPS (TCP 443) to the public internet only.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+  # Explicitly deny cluster control-plane, host/node, loopback, link-local,
+  # RFC1918, CGNAT (Tailscale), and private IPv6 ranges.
+  egressDeny:
+    - toEntities:
+        - host
+        - remote-node
+        - kube-apiserver
+    - toCIDRSet:
+        - cidr: 0.0.0.0/8
+        - cidr: 10.0.0.0/8
+        - cidr: 100.64.0.0/10
+        - cidr: 127.0.0.0/8
+        - cidr: 169.254.0.0/16
+        - cidr: 172.16.0.0/12
+        - cidr: 192.168.0.0/16
+        - cidr: 198.18.0.0/15
+        - cidr: fc00::/7
+        - cidr: fe80::/10

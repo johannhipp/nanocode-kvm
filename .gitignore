@@ -1,0 +1,5 @@
+.DS_Store
+*.env
+!templates/config.env.example
+k8s/overlays/local/
+outputs/

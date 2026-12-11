@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Switch to ../standard-netpol if your cluster does not use Cilium.
+resources:
+  - ../cilium
+
+# Point to your locally imported or registry-hosted image.
+images:
+  - name: ghcr.io/example/nanocode-kvm
+    newName: docker.io/library/nanocode-kvm
+    newTag: local
+
+patches:
+  - path: patches/pvc-patch.yaml
+  - path: patches/statefulset-patch.yaml

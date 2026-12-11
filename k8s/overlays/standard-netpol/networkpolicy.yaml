@@ -1,0 +1,54 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nanocode
+  namespace: nanocode
+spec:
+  podSelector:
+    matchLabels:
+      app: nanocode
+  policyTypes:
+    - Ingress
+    - Egress
+  # Empty ingress list denies all inbound connections.
+  ingress: []
+  egress:
+    # Allow DNS resolution against whichever DNS service runs in kube-system.
+    # Change the namespace label if your cluster hosts DNS elsewhere.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow public IPv4 HTTPS only (excluding private, loopback, CGNAT/Tailscale,
+    # link-local/cloud-metadata, and benchmark ranges).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+      ports:
+        - protocol: TCP
+          port: 443
+    # Allow public IPv6 HTTPS only (excluding ULA and link-local).
+    - to:
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - ::1/128
+              - fc00::/7
+              - fe80::/10
+      ports:
+        - protocol: TCP
+          port: 443

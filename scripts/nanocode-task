@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+# Single-concurrency, timeout-bounded wrapper around `nanocode exec`.
+# Model, harness, gateway, and provider choices remain completely agnostic:
+# pass any nanocode flags before the prompt (or configure defaults via `nc default`).
+
+MAX_MINUTES="${NANOCODE_TASK_MAX_MINUTES:-90}"
+DEFAULT_TIME_LIMIT="$(( MAX_MINUTES * 60 ))"
+PROJECTS_ROOT="${NANOCODE_PROJECTS_ROOT:-/workspace/projects}"
+RUNS_DIR="${NANOCODE_RUNS_DIR:-/workspace/runs}"
+
+usage() {
+  cat <<EOF
+Usage (run inside ${PROJECTS_ROOT}/<slug>):
+  nanocode-task [nanocode-options...] "<prompt>"
+
+Wrapper behavior:
+  - Enforces one active pass at a time via flock (${RUNS_DIR}/.lock)
+  - Hard-caps execution at ${MAX_MINUTES} minutes (override via NANOCODE_TASK_MAX_MINUTES)
+  - Passes --time-limit ${DEFAULT_TIME_LIMIT} unless --time-limit is explicitly supplied
+  - Saves reply.md (stdout) and trace.log (stderr) under ${RUNS_DIR}/<timestamp>.<rand>/
+  - Passes all other flags directly through to \`nanocode exec\` (model, harness,
+    thinking, gateway, --resume, --continue, --working-state-budget, etc.)
+
+Examples:
+  nanocode-task 'Read BRIEF.md, complete pass 1, and checkpoint to NOTES.md.'
+  nanocode-task --resume <session-id> 'Continue from NOTES.md and update REPORT.md.'
+  nanocode-task -m <model> -t high 'Verify tests and write REPORT.md.'
+EOF
+}
+
+if [[ $# -eq 0 || $1 == -h || $1 == --help ]]; then
+  usage
+  exit 0
+fi
+
+# Separate all leading flags from the final positional prompt argument.
+if [[ $# -lt 1 ]]; then
+  echo "Pass a quoted prompt as the final argument. See nanocode-task --help." >&2
+  exit 2
+fi
+
+prompt="${!#}"
+if [[ -z $prompt || $prompt == -* ]]; then
+  echo "Final argument must be a non-empty prompt string. See nanocode-task --help." >&2
+  exit 2
+fi
+
+options=("${@:1:$#-1}")
+has_time_limit=0
+has_telemetry=0
+for arg in "${options[@]}"; do
+  case "$arg" in
+    --time-limit|--time-limit=*) has_time_limit=1 ;;
+    --telemetry|--telemetry=*) has_telemetry=1 ;;
+  esac
+done
+
+case "$(pwd -P)/" in
+  "${PROJECTS_ROOT%/}"/*/) ;;
+  *)
+    echo "Run inside a job directory under ${PROJECTS_ROOT}/<slug>." >&2
+    exit 2
+    ;;
+esac
+
+if (( has_time_limit == 0 )); then
+  options+=(--time-limit "${DEFAULT_TIME_LIMIT}")
+fi
+if (( has_telemetry == 0 )); then
+  options+=(--telemetry off)
+fi
+if [[ "${NANOCODE_NO_TEMPO_TOOLS:-}" == "true" ]]; then
+  options+=(--no-tempo-tools)
+fi
+
+mkdir -p "${RUNS_DIR}"
+exec 9>"${RUNS_DIR}/.lock"
+flock -n 9 || {
+  echo "Another nanocode-task pass is already running (lock: ${RUNS_DIR}/.lock)." >&2
+  exit 1
+}
+
+log="$(mktemp -d "${RUNS_DIR}/$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")"
+printf 'Run logs: %s\n' "${log}" >&2
+
+code=0
+timeout --kill-after=15s "${MAX_MINUTES}m" \
+  nanocode exec "${options[@]}" "${prompt}" 9>&- \
+  >"${log}/reply.md" 2>"${log}/trace.log" || code=$?
+
+cat "${log}/trace.log" >&2
+cat "${log}/reply.md"
+exit "${code}"

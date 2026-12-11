@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nanocode
+  namespace: nanocode
+spec:
+  template:
+    spec:
+      # Override if your RuntimeClass has a different name (e.g. kata, kata-clh, kata-fc).
+      runtimeClassName: kata-qemu
+      containers:
+        - name: sandbox
+          # Use Never when importing a locally built image into containerd/k3s.
+          imagePullPolicy: Never
+          env:
+            - name: HOME
+              value: /workspace/home
+            - name: NANOCODE_HOME
+              value: /workspace/home/.nanocode
+            - name: NANOCODE_TELEMETRY
+              value: "off"
+            # Uncomment if you want to omit paid Tempo tools in egress-restricted guests:
+            # - name: NANOCODE_NO_TEMPO_TOOLS
+            #   value: "true"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+              ephemeral-storage: 512Mi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+              ephemeral-storage: 10Gi

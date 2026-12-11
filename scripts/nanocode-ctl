@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Host or client-side lifecycle helper for a Kubernetes Kata/QEMU nanocode sandbox.
+# Reads optional overrides from ~/.config/nanocode-kvm/config.env or environment variables.
+
+CONFIG_FILE="${NANOCODE_KVM_CONFIG:-${HOME}/.config/nanocode-kvm/config.env}"
+if [[ -f "${CONFIG_FILE}" ]]; then
+  # shellcheck disable=SC1090
+  source "${CONFIG_FILE}"
+fi
+
+NAMESPACE="${NANOCODE_NAMESPACE:-nanocode}"
+STATEFULSET="${NANOCODE_STATEFULSET:-nanocode}"
+POD="${NANOCODE_POD:-${STATEFULSET}-0}"
+DEFAULT_DIR="${NANOCODE_DEFAULT_DIR:-/workspace/projects}"
+DEFAULT_TMUX="${NANOCODE_TMUX_SESSION:-nanocode}"
+KUBECTL_BIN="${NANOCODE_KUBECTL:-kubectl}"
+SSH_HOST="${NANOCODE_SSH_HOST:-}"
+SSH_OPTS="${NANOCODE_SSH_OPTS:--o StrictHostKeyChecking=yes}"
+
+usage() {
+  cat <<EOF
+Usage: nanocode-ctl <command> [args...]
+
+Commands:
+  status                    Show StatefulSet, Pod, PVC, and active tmux sessions
+  wake                      Scale StatefulSet to 1 and wait until Ready
+  park [--yes]              Scale StatefulSet to 0 (retains PVC; stops running tasks)
+  shell                     Open an interactive bash shell inside the sandbox pod
+  attach [tmux-session]     Wake if parked and attach/create a tmux session
+  pull <remote-path> <out>  Copy a file from the sandbox pod to a local path
+  verify-egress             Verify public HTTPS works while private/cluster egress is blocked
+
+Configuration (env vars or ${CONFIG_FILE}):
+  NANOCODE_SSH_HOST         Optional SSH target (e.g. root@my-server). Empty = local kubectl.
+  NANOCODE_NAMESPACE        Kubernetes namespace (default: nanocode)
+  NANOCODE_STATEFULSET      StatefulSet name (default: nanocode)
+  NANOCODE_POD              Pod name (default: <statefulset>-0)
+  NANOCODE_DEFAULT_DIR      Default working directory for attach (default: /workspace/projects)
+  NANOCODE_TMUX_SESSION     Default tmux session name for attach (default: nanocode)
+EOF
+}
+
+run_k8s() {
+  if [[ -n "${SSH_HOST}" ]]; then
+    local cmd
+    printf -v cmd '%q ' "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+    # shellcheck disable=SC2086
+    ssh ${SSH_OPTS} -o BatchMode=yes "${SSH_HOST}" "${cmd}"
+  else
+    "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+  fi
+}
+
+run_k8s_tty() {
+  if [[ -n "${SSH_HOST}" ]]; then
+    local cmd
+    printf -v cmd '%q ' "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+    # shellcheck disable=SC2086
+    ssh -t ${SSH_OPTS} "${SSH_HOST}" "${cmd}"
+  else
+    "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+  fi
+}
+
+cmd="${1:-status}"
+shift || true
+
+case "${cmd}" in
+  -h|--help|help)
+    usage
+    ;;
+  status)
+    run_k8s get statefulset,pod,pvc
+    if run_k8s get pod "${POD}" -o jsonpath='{.status.phase}' 2>/dev/null | grep -qx Running; then
+      echo ""
+      echo "=== Active tmux sessions ==="
+      run_k8s exec "${POD}" -- bash -lc 'tmux list-sessions 2>/dev/null || echo "(none)"'
+      echo ""
+      echo "=== Workspace disk ==="
+      run_k8s exec "${POD}" -- df -h /workspace
+    fi
+    ;;
+  wake)
+    run_k8s scale "statefulset/${STATEFULSET}" --replicas=1
+    run_k8s rollout status "statefulset/${STATEFULSET}" --timeout=180s
+    ;;
+  park)
+    if [[ "${1:-}" != "--yes" ]]; then
+      printf 'Parking stops live terminals and running tasks (PVC data is retained). Type park to continue: '
+      read -r confirmation
+      [[ "${confirmation}" == "park" ]] || { echo "Aborted." >&2; exit 1; }
+    fi
+    run_k8s scale "statefulset/${STATEFULSET}" --replicas=0
+    ;;
+  shell)
+    run_k8s_tty exec -it "${POD}" -- bash -l
+    ;;
+  attach)
+    session="${1:-${DEFAULT_TMUX}}"
+    replicas="$(run_k8s get "statefulset/${STATEFULSET}" -o jsonpath='{.spec.replicas}')"
+    if [[ "${replicas}" == "0" ]]; then
+      read -rp 'Sandbox is parked. Press Enter to wake it, or Ctrl-C to abort. '
+      run_k8s scale "statefulset/${STATEFULSET}" --replicas=1
+    fi
+    run_k8s rollout status "statefulset/${STATEFULSET}" --timeout=180s
+    run_k8s_tty exec -it "${POD}" -- tmux new-session -A -s "${session}" -c "${DEFAULT_DIR}"
+    ;;
+  pull)
+    [[ $# -eq 2 ]] || { echo "Usage: nanocode-ctl pull <remote-path> <local-output>" >&2; exit 2; }
+    remote_path="$1"
+    local_out="$2"
+    mkdir -p "$(dirname "${local_out}")"
+    (
+      umask 077
+      run_k8s exec "${POD}" -- cat "${remote_path}" > "${local_out}"
+      test -s "${local_out}"
+    )
+    echo "Saved ${local_out}"
+    ;;
+  verify-egress)
+    # shellcheck disable=SC2016
+    run_k8s exec "${POD}" -- bash -lc '
+      set -u
+      pass=0
+      fail=0
+      check_ok() {
+        local label="$1"; shift
+        if "$@" >/dev/null 2>&1; then
+          printf "PASS  %s\n" "$label"; pass=$((pass+1))
+        else
+          printf "FAIL  %s\n" "$label"; fail=$((fail+1))
+        fi
+      }
+      check_blocked() {
+        local label="$1"; shift
+        if "$@" >/dev/null 2>&1; then
+          printf "FAIL  %s (unexpectedly reachable!)\n" "$label"; fail=$((fail+1))
+        else
+          printf "PASS  %s (blocked)\n" "$label"; pass=$((pass+1))
+        fi
+      }
+
+      check_ok      "Public HTTPS (https://example.com)" \
+        curl -fsS --max-time 8 https://example.com
+      check_blocked "Plain HTTP port 80 (http://example.com)" \
+        curl -fsS --max-time 5 http://example.com
+      check_blocked "Link-local metadata (169.254.169.254)" \
+        curl -fsS --max-time 4 http://169.254.169.254/
+      check_blocked "RFC1918 private range (10.0.0.1:443)" \
+        curl -sk --max-time 4 https://10.0.0.1/
+      check_blocked "Kubernetes API server" \
+        curl -sk --max-time 4 "https://${KUBERNETES_SERVICE_HOST:-10.43.0.1}:${KUBERNETES_SERVICE_PORT:-443}/healthz"
+      check_blocked "ServiceAccount token absent" \
+        test -f /var/run/secrets/kubernetes.io/serviceaccount/token
+      check_blocked "Root filesystem is read-only" \
+        touch /etc/.nanocode-ro-test
+
+      printf "\nSummary: %d passed, %d failed\n" "$pass" "$fail"
+      [ "$fail" -eq 0 ]
+    '
+    ;;
+  *)
+    echo "Unknown command: ${cmd}" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

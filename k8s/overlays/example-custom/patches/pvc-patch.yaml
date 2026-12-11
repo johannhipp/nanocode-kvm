@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nanocode-workspace
+  namespace: nanocode
+spec:
+  # Uncomment to pin a specific StorageClass (e.g., local-path, openebs-hostpath, zfs, longhorn).
+  # storageClassName: local-path
+  # If your StorageClass does not support ReadWriteOncePod, switch to ReadWriteOnce:
+  # accessModes:
+  #   - ReadWriteOnce
+  resources:
+    requests:
+      storage: 32Gi

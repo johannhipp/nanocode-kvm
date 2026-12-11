@@ -43,24 +43,28 @@ EOF
 }
 
 run_k8s() {
+  local -a kcmd
+  read -r -a kcmd <<< "${KUBECTL_BIN}"
   if [[ -n "${SSH_HOST}" ]]; then
     local cmd
-    printf -v cmd '%q ' "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+    printf -v cmd '%q ' "${kcmd[@]}" --namespace "${NAMESPACE}" "$@"
     # shellcheck disable=SC2086
     ssh ${SSH_OPTS} -o BatchMode=yes "${SSH_HOST}" "${cmd}"
   else
-    "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+    "${kcmd[@]}" --namespace "${NAMESPACE}" "$@"
   fi
 }
 
 run_k8s_tty() {
+  local -a kcmd
+  read -r -a kcmd <<< "${KUBECTL_BIN}"
   if [[ -n "${SSH_HOST}" ]]; then
     local cmd
-    printf -v cmd '%q ' "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+    printf -v cmd '%q ' "${kcmd[@]}" --namespace "${NAMESPACE}" "$@"
     # shellcheck disable=SC2086
     ssh -t ${SSH_OPTS} "${SSH_HOST}" "${cmd}"
   else
-    "${KUBECTL_BIN}" --namespace "${NAMESPACE}" "$@"
+    "${kcmd[@]}" --namespace "${NAMESPACE}" "$@"
   fi
 }
 

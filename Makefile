@@ -1,5 +1,6 @@
 IMAGE ?= docker.io/library/nanocode-kvm:local
 TARGET ?= release
+BUILDER ?= docker
 OVERLAY ?= k8s/overlays/example-custom
 WITH_NODE ?= 1
 WITH_PYTHON ?= 1
@@ -12,8 +13,8 @@ CTR ?= k3s ctr
 .PHONY: help build import deploy status verify-egress park wake shell
 
 help:
-	@echo "Targets:"
-	@echo "  make build          Build sandbox image (TARGET=release|source)"
+	@echo "Targets (run build/import on the target Linux host, or push to a registry):"
+	@echo "  make build          Build sandbox image (BUILDER=docker|podman|nerdctl, TARGET=release|source)"
 	@echo "  make import         Import built image into containerd/k3s ($(CTR))"
 	@echo "  make deploy         Apply Kustomize overlay ($(OVERLAY))"
 	@echo "  make status         Check StatefulSet, Pod, PVC, tmux, and disk"
@@ -23,7 +24,7 @@ help:
 	@echo "  make wake           Scale sandbox to 1 replica and wait until Ready"
 
 build:
-	docker build \
+	$(BUILDER) build \
 	  -f docker/Dockerfile \
 	  --target $(TARGET) \
 	  --build-arg NANOCODE_RELEASE_TAG=$(NANOCODE_RELEASE_TAG) \
@@ -35,7 +36,7 @@ build:
 	  -t $(IMAGE) .
 
 import:
-	docker save $(IMAGE) | $(CTR) images import -
+	$(BUILDER) save $(IMAGE) | $(CTR) images import -
 
 deploy:
 	kubectl apply -k $(OVERLAY)

@@ -1,7 +1,7 @@
 <h1 align="center">nanocode-kvm</h1>
 
 <p align="center">
-  <a href="skills/nanocode-kvm/SKILL.md">Setup Skill</a> · <a href="skills/nanocode-kvm-delegate/SKILL.md">Delegation Skill</a> · <a href="docs/guide.md">Guide</a>
+  <a href="skills/nanocode-kvm/SKILL.md">Setup Skill</a> · <a href="skills/nanocode-delegate/SKILL.md">Delegation Skill</a> · <a href="docs/guide.md">Guide</a>
 </p>
 
 [nanocode](https://nanocode.xyz) agents on bare-metal Kubernetes in a Kata Containers (QEMU/KVM) microVM: one hardened pod with a persistent workspace, outbound HTTPS-only egress, and agent skills that handle setup and delegation.
@@ -16,7 +16,7 @@
 
 ## Setup
 
-Add [`skills/nanocode-kvm`](skills/nanocode-kvm/SKILL.md) to your coding agent and ask it to set up `nanocode-kvm` on your server. The skill checks host prerequisites, builds and deploys your overlay, verifies egress isolation, makes sure you sign in to your chosen model provider inside the guest, and wires up [`skills/nanocode-kvm-delegate`](skills/nanocode-kvm-delegate/SKILL.md) (or a local skill tailored to your host).
+Add [`skills/nanocode-kvm`](skills/nanocode-kvm/SKILL.md) to your coding agent and ask it to set up `nanocode-kvm` on your server. The skill bootstraps this repository if needed, checks host prerequisites, builds and deploys your overlay, verifies egress isolation, makes sure you sign in to your chosen model provider inside the guest, and wires up [`skills/nanocode-delegate`](skills/nanocode-delegate/SKILL.md) (or a local skill tailored to your host).
 
 ## Intent
 

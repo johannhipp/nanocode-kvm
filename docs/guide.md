@@ -5,13 +5,28 @@ Reference for the bare-metal prerequisites, isolation guarantees, and optional R
 ## Host Prerequisites
 
 1. **KVM virtualization (`/dev/kvm`):** Kata Containers runs each pod inside a QEMU microVM. Confirm `/dev/kvm` exists and CPU virtualization (`vmx` or `svm`) is enabled on the host.
-2. **Kubernetes:** Any distribution supporting `RuntimeClass` and egress network policies works (for a single-node bare-metal k3s install with Cilium: `INSTALL_K3S_EXEC="server --flannel-backend=none --disable-network-policy"`).
+2. **Kubernetes:** Any distribution supporting `RuntimeClass` and egress network policies works. For a single-node bare-metal k3s install with Cilium:
+   ```sh
+   curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --flannel-backend=none --disable-network-policy" sh -
+   ```
 3. **Policy-enforcing CNI:**
-   - **Cilium (recommended):** `cilium install && cilium status --wait`, paired with `k8s/overlays/cilium`.
-   - **Standard `NetworkPolicy`:** Calico, Antrea, kube-router, etc., paired with `k8s/overlays/standard-netpol`. Verify your CNI actually enforces egress rules.
+   - **Cilium (recommended):** On a single-node host, set `operator.replicas=1` so the second operator replica does not stay `Pending` (and pass `KUBECONFIG=/etc/rancher/k3s/k3s.yaml` on k3s):
+     ```sh
+     KUBECONFIG=/etc/rancher/k3s/k3s.yaml cilium install --set operator.replicas=1
+     KUBECONFIG=/etc/rancher/k3s/k3s.yaml cilium status --wait
+     ```
+     Pair with `k8s/overlays/cilium`.
+   - **Standard `NetworkPolicy`:** Calico, Antrea, kube-router, etc., paired with `k8s/overlays/standard-netpol`. Verify your CNI enforces egress rules.
    - **DNS-agnostic:** Both overlays allow TCP/UDP port `53` to the `kube-system` namespace rather than hardcoding CoreDNS pod labels. Change that namespace label only if your cluster hosts DNS elsewhere.
-4. **Kata Containers (`kata-qemu`):** Install `kata-deploy` and its `RuntimeClass` manifests so `kubectl get runtimeclass kata-qemu` succeeds.
+4. **Kata Containers (`kata-qemu`):** On k3s, containerd lives under `/var/lib/rancher/k3s/agent/etc/containerd/` rather than `/etc/containerd/`, so pass `k8sDistribution=k3s` when installing via Kata's Helm chart (omit or use `k8s` on standard Kubernetes):
+   ```sh
+   helm install kata-deploy oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy \
+     --namespace kube-system \
+     --set k8sDistribution=k3s
+   kubectl get runtimeclass kata-qemu
+   ```
 5. **StorageClass:** `k8s/base/pvc.yaml` requests `32Gi` with `ReadWriteOncePod` and uses your cluster's default `StorageClass`. Override `storageClassName` or switch `accessModes` to `ReadWriteOnce` in your overlay if your provisioner requires it.
+6. **Container image:** Build and import on the Linux host itself (`make build BUILDER=docker|podman|nerdctl` + `make import`), or point your overlay at a prebuilt image in a container registry so the host needs no builder at all.
 
 ## Security Boundaries
 
@@ -24,7 +39,7 @@ Reference for the bare-metal prerequisites, isolation guarantees, and optional R
 
 **What is not protected:** Outbound public HTTPS (`443`) and DNS (`53`) are open so `nanocode` can reach model APIs and public docs. All jobs share one guest and `$NANOCODE_HOME`. Never place production secrets, private SSH keys, or private production data in `/workspace`.
 
-Verify isolation after every deploy with `./scripts/nanocode-ctl verify-egress`.
+Verify isolation after every deploy with `nanocode-ctl verify-egress`.
 
 ## Optional: Remote Hand Mode
 
